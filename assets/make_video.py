@@ -9,7 +9,7 @@ import edge_tts
 import requests
 
 # --- KONFIGURASI DARI ENVIRONMENT ---
-PEXELS_API_KEY = os.environ["PEXELS_API_KEY"]
+PIXABAY_API_KEY = os.environ["PIXABAY_API_KEY"]
 TELEGRAM_BOT_TOKEN = os.environ["TELEGRAM_BOT_TOKEN"]
 TELEGRAM_CHAT_ID = os.environ["TELEGRAM_CHAT_ID"]
 VOICE_NAME = os.environ.get("VOICE_NAME", "id-ID-ArdiNeural")
@@ -85,25 +85,41 @@ def get_media_duration(filepath: Path) -> float:
     return float(output)
 
 
-def download_pexels_clip(keyword: str, save_path: Path) -> bool:
-    headers = {"Authorization": PEXELS_API_KEY}
-    url = "https://api.pexels.com/videos/search"
-    params = {"query": keyword, "orientation": "portrait", "per_page": 3}
+def download_pixabay_clip(keyword: str, save_path: Path) -> bool:
+    url = "https://pixabay.com/api/videos/"
+    params = {
+        "key": PIXABAY_API_KEY,
+        "q": keyword[:100],
+        "per_page": 5,
+        "safesearch": "true",
+        "lang": "en",
+    }
 
-    resp = requests.get(url, headers=headers, params=params, timeout=30)
+    resp = requests.get(url, params=params, timeout=30)
     resp.raise_for_status()
-    videos = resp.json().get("videos", [])
-    if not videos:
+    hits = resp.json().get("hits", [])
+    if not hits:
         return False
 
-    # Pilih file MP4 dengan lebar terdekat ke 720-1080px agar tajam tapi ringan
-    video_files = videos[0].get("video_files", [])
-    mp4_files = [f for f in video_files if f.get("file_type") == "video/mp4"]
-    if not mp4_files:
+    # Prefer vertical clips if available, otherwise use the top result
+    chosen = hits[0]
+    for hit in hits:
+        med = hit.get("videos", {}).get("medium", {})
+        if med.get("height", 0) > med.get("width", 0):
+            chosen = hit
+            break
+
+    videos = chosen.get("videos", {})
+    # Pick 'large' (1080p) if available, fallback to 'medium' (720p) or 'small'
+    video_url = (
+        videos.get("large", {}).get("url")
+        or videos.get("medium", {}).get("url")
+        or videos.get("small", {}).get("url")
+    )
+    if not video_url:
         return False
 
-    best = sorted(mp4_files, key=lambda f: abs((f.get("width") or 720) - 1080))[0]
-    with requests.get(best["link"], stream=True, timeout=60) as r:
+    with requests.get(video_url, stream=True, timeout=60) as r:
         r.raise_for_status()
         with open(save_path, "wb") as f:
             for chunk in r.iter_content(chunk_size=1024 * 256):
@@ -224,10 +240,10 @@ def main():
     for i, kw in enumerate(keywords):
         raw_clip = WORK_DIR / f"raw_{i}.mp4"
         norm_clip = WORK_DIR / f"norm_{i}.mp4"
-        ok = download_pexels_clip(kw, raw_clip)
+        ok = download_pixabay_clip(kw, raw_clip)
         if not ok:
-            print(f"Keyword '{kw}' tidak ditemukan, pakai fallback...")
-            ok = download_pexels_clip("abstract cinematic dark", raw_clip)
+            print(f"Keyword '{kw}' not found, using fallback...")
+            ok = download_pixabay_clip("abstract", raw_clip)
         if ok:
             normalize_clip(raw_clip, norm_clip, clip_duration)
             normalized_clips.append(norm_clip)
