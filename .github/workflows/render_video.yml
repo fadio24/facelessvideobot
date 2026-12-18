@@ -1,0 +1,56 @@
+name: Render Faceless Video
+
+on:
+  repository_dispatch:
+    types: [generate_video]
+  workflow_dispatch:
+    inputs:
+      title:
+        description: "Judul Video"
+        required: true
+        default: "Fakta Singkat Tentang Otak Manusia"
+      caption:
+        description: "Caption + Tagar"
+        required: true
+        default: "Tahukah kamu fakta ini? #faktaunik #sains #shorts"
+      script:
+        description: "Naskah Voice Over"
+        required: true
+        default: "Tahukah kamu bahwa otak manusia menghasilkan listrik yang cukup untuk menyalakan lampu bohlam kecil? Meski beratnya hanya sekitar dua persen dari total berat tubuh, otak menghabiskan dua puluh persen energi kita setiap hari."
+      keywords:
+        description: "4 Kata kunci Pexels (pisahkan koma)"
+        required: true
+        default: "human brain,light bulb,thinking person,night sky"
+
+jobs:
+  build-and-send:
+    runs-on: ubuntu-latest
+
+    steps:
+      - name: Checkout Repository
+        uses: actions/checkout@v4
+
+      - name: Setup Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+
+      - name: Install FFmpeg & Fonts
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y ffmpeg fonts-dejavu-core
+
+      - name: Install Python Dependencies
+        run: pip install -r requirements.txt
+
+      - name: Generate Video & Send to Telegram
+        env:
+          PEXELS_API_KEY: ${{ secrets.PEXELS_API_KEY }}
+          TELEGRAM_BOT_TOKEN: ${{ secrets.TELEGRAM_BOT_TOKEN }}
+          TELEGRAM_CHAT_ID: ${{ secrets.TELEGRAM_CHAT_ID }}
+          VOICE_NAME: "id-ID-ArdiNeural" # Ganti ke "id-ID-GadisNeural" untuk suara wanita
+          VIDEO_TITLE: ${{ github.event.client_payload.title || github.event.inputs.title }}
+          VIDEO_CAPTION: ${{ github.event.client_payload.caption || github.event.inputs.caption }}
+          VIDEO_SCRIPT: ${{ github.event.client_payload.script || github.event.inputs.script }}
+          VIDEO_KEYWORDS: ${{ toJSON(github.event.client_payload.keywords) != 'null' && toJSON(github.event.client_payload.keywords) || github.event.inputs.keywords }}
+        run: python make_video.py
